@@ -1,0 +1,138 @@
+name: Deploy
+
+# Configure one GitHub Environment per target (`preview`, `production`):
+#   secrets:   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ROOM_CODE_HASH_SECRET
+#   variables: WEB_URL, REALTIME_URL, and optionally ALLOWED_ORIGINS (defaults to the WEB_URL origin)
+# See README.md, "Deployment".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        type: choice
+        options: [preview, production]
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment || 'preview' }}
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  realtime:
+    name: Deploy the Realtime Worker
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment || 'preview' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@scrum-poker/realtime..."
+      - name: Deploy
+        working-directory: apps/realtime
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment || 'preview' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ROOM_CODE_HASH_SECRET: ${{ secrets.ROOM_CODE_HASH_SECRET }}
+          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
+          WEB_URL: ${{ vars.WEB_URL }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets on the $TARGET_ENVIRONMENT environment."
+            exit 1
+          fi
+          if [ -z "$ALLOWED_ORIGINS" ]; then
+            if [ -z "$WEB_URL" ]; then
+              echo "::error::Set the WEB_URL (or ALLOWED_ORIGINS) variable on the $TARGET_ENVIRONMENT environment."
+              exit 1
+            fi
+            ALLOWED_ORIGINS="$(node -e 'console.log(new URL(process.argv[1]).origin)' "$WEB_URL")"
+          fi
+          args=(deploy --env "$TARGET_ENVIRONMENT" --var "ALLOWED_ORIGINS:$ALLOWED_ORIGINS")
+          if [ -n "$ROOM_CODE_HASH_SECRET" ]; then
+            # Uploaded with the version; it must never change once rooms exist (see README.md).
+            secrets_file="$RUNNER_TEMP/realtime-secrets.json"
+            trap 'rm -f "$secrets_file"' EXIT
+            (umask 077 && jq -n '{ROOM_CODE_HASH_SECRET: env.ROOM_CODE_HASH_SECRET}' > "$secrets_file")
+            args+=(--secrets-file "$secrets_file")
+          fi
+          pnpm exec wrangler "${args[@]}"
+
+  web:
+    name: Deploy the web app
+    needs: realtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.environment || 'preview' }}
+      url: ${{ vars.WEB_URL }}
+    outputs:
+      url: ${{ vars.WEB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@scrum-poker/web..."
+      - name: Build and deploy with OpenNext
+        working-directory: apps/web
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment || 'preview' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXT_PUBLIC_REALTIME_URL: ${{ vars.REALTIME_URL }}
+        run: |
+          if [ -z "$NEXT_PUBLIC_REALTIME_URL" ]; then
+            echo "::error::Set the REALTIME_URL variable on the $TARGET_ENVIRONMENT environment."
+            exit 1
+          fi
+          pnpm run "deploy:$TARGET_ENVIRONMENT"
+
+  acceptance:
+    name: Browser tests against preview
+    needs: web
+    if: (inputs.environment || 'preview') == 'preview' && needs.web.outputs.url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+        env:
+          E2E_BASE_URL: ${{ needs.web.outputs.url }}
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-preview
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

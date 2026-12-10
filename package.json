@@ -1,0 +1,26 @@
+{
+  "name": "scrum-poker",
+  "private": true,
+  "description": "Open-source, anonymous, real-time Scrum Poker on Cloudflare Workers and Durable Objects.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @scrum-poker/realtime --filter @scrum-poker/web dev",
+    "dev:realtime": "pnpm --filter @scrum-poker/realtime dev",
+    "dev:web": "pnpm --filter @scrum-poker/web dev",
+    "build": "pnpm --filter @scrum-poker/web build",
+    "build:web:docker": "node scripts/build-web-docker.mjs",
+    "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
+    "test": "pnpm -r test",
+    "test:e2e": "playwright test",
+    "db:generate": "pnpm --filter @scrum-poker/realtime db:generate"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.0.0",
+    "typescript": "5.9.3"
+  }
+}

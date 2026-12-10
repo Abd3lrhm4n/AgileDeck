@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    # main is verified by the Deploy workflow, which calls this workflow before deploying.
+    branches-ignore: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # When called from Deploy, github.workflow is "Deploy"; never cancel a run a deployment waits on.
+  cancel-in-progress: ${{ github.workflow == 'CI' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  check:
+    name: Typecheck and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  build:
+    name: Deployment builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Bundle the Realtime Worker for every environment
+        working-directory: apps/realtime
+        run: |
+          for environment in preview production; do
+            pnpm exec wrangler deploy --dry-run --env "$environment" --outdir "$RUNNER_TEMP/realtime-$environment"
+          done
+      - name: Build the web app with OpenNext
+        working-directory: apps/web
+        env:
+          NEXT_PUBLIC_REALTIME_URL: https://realtime.example.com
+        run: pnpm exec opennextjs-cloudflare build
+
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

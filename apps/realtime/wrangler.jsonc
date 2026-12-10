@@ -1,0 +1,84 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Local development configuration. Named environments below must not share
+  // Durable Object data, rate-limit namespaces, or secrets with local dev.
+  "name": "scrum-poker-realtime-dev",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  // Invocation logs would record request URLs, which contain room codes. Application logs are
+  // structured and never include codes, passwords, tokens or votes.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomDurableObject" },
+      { "name": "ROOM_DIRECTORY", "class_name": "RoomDirectoryDurableObject" }
+    ]
+  },
+  // Separate SQLite-backed migration declarations for each Durable Object class.
+  "migrations": [
+    { "tag": "v1-rooms", "new_sqlite_classes": ["RoomDurableObject"] },
+    { "tag": "v2-room-directory", "new_sqlite_classes": ["RoomDirectoryDurableObject"] }
+  ],
+  // Drizzle Kit migrations import .sql files as text.
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  "secrets": { "required": ["ROOM_CODE_HASH_SECRET"] },
+  "vars": {
+    "ALLOWED_ORIGINS": "http://localhost:3000,http://127.0.0.1:3000",
+    "ROOM_CAPACITY": "20",
+    "EMPTY_ROOM_RETENTION_MS": "86400000",
+    "HANDSHAKE_TIMEOUT_MS": "10000",
+    "RESERVATION_TTL_MS": "60000"
+  },
+  "ratelimits": [
+    { "name": "CREATE_ROOM_LIMITER", "namespace_id": "9101", "simple": { "limit": 10, "period": 60 } },
+    { "name": "ROOM_LOOKUP_LIMITER", "namespace_id": "9102", "simple": { "limit": 120, "period": 60 } },
+    { "name": "PASSWORD_FAILURE_LIMITER", "namespace_id": "9103", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "env": {
+    "preview": {
+      "name": "scrum-poker-realtime-preview",
+      "durable_objects": {
+        "bindings": [
+          { "name": "ROOMS", "class_name": "RoomDurableObject" },
+          { "name": "ROOM_DIRECTORY", "class_name": "RoomDirectoryDurableObject" }
+        ]
+      },
+      "secrets": { "required": ["ROOM_CODE_HASH_SECRET"] },
+      "vars": {
+        "ALLOWED_ORIGINS": "https://scrum-poker-web-preview.example.workers.dev",
+        "ROOM_CAPACITY": "20",
+        "EMPTY_ROOM_RETENTION_MS": "86400000",
+        "HANDSHAKE_TIMEOUT_MS": "10000",
+        "RESERVATION_TTL_MS": "60000"
+      },
+      "ratelimits": [
+        { "name": "CREATE_ROOM_LIMITER", "namespace_id": "9201", "simple": { "limit": 10, "period": 60 } },
+        { "name": "ROOM_LOOKUP_LIMITER", "namespace_id": "9202", "simple": { "limit": 120, "period": 60 } },
+        { "name": "PASSWORD_FAILURE_LIMITER", "namespace_id": "9203", "simple": { "limit": 5, "period": 60 } }
+      ]
+    },
+    "production": {
+      "name": "scrum-poker-realtime",
+      "durable_objects": {
+        "bindings": [
+          { "name": "ROOMS", "class_name": "RoomDurableObject" },
+          { "name": "ROOM_DIRECTORY", "class_name": "RoomDirectoryDurableObject" }
+        ]
+      },
+      "secrets": { "required": ["ROOM_CODE_HASH_SECRET"] },
+      "vars": {
+        "ALLOWED_ORIGINS": "https://scrum-poker.example.com",
+        "ROOM_CAPACITY": "20",
+        "EMPTY_ROOM_RETENTION_MS": "86400000",
+        "HANDSHAKE_TIMEOUT_MS": "10000",
+        "RESERVATION_TTL_MS": "60000"
+      },
+      "ratelimits": [
+        { "name": "CREATE_ROOM_LIMITER", "namespace_id": "9301", "simple": { "limit": 10, "period": 60 } },
+        { "name": "ROOM_LOOKUP_LIMITER", "namespace_id": "9302", "simple": { "limit": 120, "period": 60 } },
+        { "name": "PASSWORD_FAILURE_LIMITER", "namespace_id": "9303", "simple": { "limit": 5, "period": 60 } }
+      ]
+    }
+  }
+}

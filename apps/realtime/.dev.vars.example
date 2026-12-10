@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local `wrangler dev`. Never commit .dev.vars.
+# Keyed HMAC secret for room-code hashes (at least 32 characters). Generate one with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+ROOM_CODE_HASH_SECRET=local-dev-only-room-code-hash-secret-change-me

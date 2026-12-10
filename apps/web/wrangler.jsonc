@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Local `opennextjs-cloudflare preview` configuration. Deploy with `--env preview` or `--env production`.
+  "name": "scrum-poker-web-dev",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "scrum-poker-web-dev" }],
+  // Invocation logs would record request URLs, which contain room codes.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "env": {
+    "preview": {
+      "name": "scrum-poker-web-preview",
+      "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "scrum-poker-web-preview" }]
+    },
+    "production": {
+      "name": "scrum-poker-web",
+      "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "scrum-poker-web" }]
+    }
+  }
+}
