@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zod";
 import {
   DECK_MAX_VALUES,
   DECK_MIN_VALUES,

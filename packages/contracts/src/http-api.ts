@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zod";
 import { errorCodeSchema } from "./room-types";
 import { deckValuesSchema, displayNameSchema, roomPasswordSchema } from "./validation";
 

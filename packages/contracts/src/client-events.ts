@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zod";
 import { ErrorCode, MAX_MESSAGE_BYTES, PROTOCOL_VERSION } from "./room-types";
 import { displayNameSchema, roomPasswordSchema, roundTitleSchema, voteValueSchema } from "./validation";
 
