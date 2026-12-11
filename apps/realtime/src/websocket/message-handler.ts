@@ -145,7 +145,9 @@ export class MessageHandler {
     broadcaster.broadcast(
       createServerEvent("participant.joined", {
         participant: rooms.toPublicParticipant(result.participant, online),
-        currentRound: result.currentRound ? { roundId: result.currentRound.roundId, hasVoted: false } : null,
+        currentRound: result.currentRound
+          ? { roundId: result.currentRound.roundId, hasVoted: result.currentRound.hasVoted }
+          : null,
       }),
       attachment.socketId,
     );
@@ -155,7 +157,7 @@ export class MessageHandler {
         attachment.socketId,
       );
     }
-    logEvent("room.participant_joined");
+    logEvent(result.rejoined ? "room.participant_rejoined" : "room.participant_joined");
     await this.deps.onAuthenticated(attachment.socketId);
   }
 

@@ -6,7 +6,7 @@ import { Panel } from "@/components/shared/panel";
 import type { ClosedReason } from "@/types/room";
 
 const CONTENT: Record<ClosedReason, { title: string; body: string }> = {
-  left: { title: "You left the room", body: "Your seat and reconnect credential were removed. You can join again as a new participant." },
+  left: { title: "You left the room", body: "Your seat and reconnect credential were removed. Join again with the same name to get your seat back." },
   replaced: {
     title: "Opened in another tab",
     body: "This room is now active in another tab or window. Only one connection per participant is kept.",
