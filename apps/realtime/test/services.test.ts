@@ -315,6 +315,62 @@ describe("ParticipantService", () => {
     }));
 });
 
+describe("rejoining with the same name", () => {
+  const joinAs = (participants: ParticipantService, id: string, displayName: string, now: number) =>
+    participants.join({ participantId: id, displayName, reconnectTokenHash: `${id}-token-hash`, now });
+
+  it("reactivates the departed participant instead of adding a duplicate, keeping their card", () =>
+    withRoom(({ rooms, voting, participants }) => {
+      joinAs(participants, "bob", "Bob", T0 + 1);
+      voting.startRound(null, T0 + 2, "round-1");
+      voting.castVote("bob", "8", T0 + 3);
+      participants.leave("bob", T0 + 4);
+
+      const result = joinAs(participants, "bob-again", "bob", T0 + 5);
+      expect(result.rejoined).toBe(true);
+      expect(result.participant).toMatchObject({ id: "bob", displayName: "bob", joinedAt: T0 + 1, leftAt: null });
+      expect(result.currentRound).toEqual({ roundId: "round-1", status: "voting", hasVoted: true });
+      expect(participants.findResumable("bob").reconnectTokenHash).toBe("bob-again-token-hash");
+
+      const snapshot = rooms.buildSnapshot("bob", online("creator", "bob"));
+      expect(snapshot.participants.map((p) => [p.id, p.displayName, p.hasLeft])).toEqual([
+        ["creator", "Creator", false],
+        ["bob", "bob", false],
+      ]);
+      expect(snapshot.myVote).toBe("8");
+      expect(voting.progress("round-1")).toEqual({ roundId: "round-1", eligibleCount: 2, submittedCount: 1 });
+    }));
+
+  it("puts a rejoining participant whose empty card was dropped back on the voting round", () =>
+    withRoom(({ voting, participants }) => {
+      joinAs(participants, "bob", "Bob", T0 + 1);
+      voting.startRound(null, T0 + 2, "round-1");
+      participants.leave("bob", T0 + 3);
+      expect(voting.progress("round-1").eligibleCount).toBe(1);
+
+      expect(joinAs(participants, "bob-again", "Bob", T0 + 4).currentRound).toMatchObject({ hasVoted: false });
+      expect(voting.progress("round-1").eligibleCount).toBe(2);
+    }));
+
+  it("creates a new participant when the name belongs to someone still in the room", () =>
+    withRoom(({ repo, participants }) => {
+      joinAs(participants, "bob", "Bob", T0 + 1);
+      const second = joinAs(participants, "bob-2", "Bob", T0 + 2);
+      expect(second.rejoined).toBe(false);
+      expect(second.participant.id).toBe("bob-2");
+      expect(repo.countActiveParticipants()).toBe(3);
+    }));
+
+  it("reactivates the most recently departed participant when several share the name", () =>
+    withRoom(({ participants }) => {
+      joinAs(participants, "bob-1", "Bob", T0 + 1);
+      joinAs(participants, "bob-2", "Bob", T0 + 2);
+      participants.leave("bob-2", T0 + 3);
+      participants.leave("bob-1", T0 + 4);
+      expect(joinAs(participants, "bob-3", "Bob", T0 + 5).participant.id).toBe("bob-1");
+    }));
+});
+
 describe("VotingService", () => {
   it("starts rounds for every non-departed participant, including offline ones", () =>
     withRoom(({ voting, participants, rooms, join }) => {

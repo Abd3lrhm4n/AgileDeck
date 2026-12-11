@@ -352,6 +352,26 @@ describe("participants and sessions", () => {
     creator.socket.close();
   });
 
+  it("rejoining with the same name brings back the departed participant", async () => {
+    const { room, creator } = await createAndConnect({ deckValues: T_SHIRT_DECK });
+    const bob = await joinRoom(room.roomCode, "Bob");
+    await request(creator.socket, "round.start");
+    await request(bob.socket, "vote.cast", { value: "M" });
+    await request(bob.socket, "participant.leave");
+    await creator.socket.next("participant.left");
+
+    const again = await joinRoom(room.roomCode, "Bob");
+    expect(again.participantId).toBe(bob.participantId);
+    expect(again.snapshot.myVote).toBe("M");
+    expect(again.snapshot.participants.filter((p) => p.displayName === "Bob")).toHaveLength(1);
+    const joined = await creator.socket.next("participant.joined", (event) => event.payload.currentRound !== null);
+    expect(joined.payload.participant).toMatchObject({ id: bob.participantId, hasLeft: false });
+    expect(joined.payload.currentRound).toMatchObject({ hasVoted: true });
+    const rows = await sql<{ id: string }>(room.roomCode, "SELECT id FROM Participant WHERE displayName = 'Bob'");
+    expect(rows).toHaveLength(1);
+    closeAll(creator, again);
+  });
+
   it("keeps working after the room object hibernates", async () => {
     const { room, creator } = await createAndConnect({ deckValues: T_SHIRT_DECK });
     const bob = await joinRoom(room.roomCode, "Bob");

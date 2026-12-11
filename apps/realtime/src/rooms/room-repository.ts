@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, max, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, isNull, max, notInArray } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 import {
   type ParticipantRow,
@@ -97,6 +97,16 @@ export class RoomRepository {
   countActiveParticipants(db: RoomDb = this.db): number {
     const row = db.select({ value: count() }).from(participant).where(isNull(participant.leftAt)).get();
     return row?.value ?? 0;
+  }
+
+  /** Participants who have left, most recently departed first. */
+  listLeftParticipants(db: RoomDb = this.db): ParticipantRow[] {
+    return db
+      .select()
+      .from(participant)
+      .where(isNotNull(participant.leftAt))
+      .orderBy(desc(participant.leftAt), desc(participant.joinedAt))
+      .all();
   }
 
   listActiveParticipants(db: RoomDb = this.db): ParticipantRow[] {

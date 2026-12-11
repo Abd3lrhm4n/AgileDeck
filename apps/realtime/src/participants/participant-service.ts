@@ -19,6 +19,8 @@ export interface CurrentRoundMembership {
 
 export interface JoinResult {
   participant: ParticipantRow;
+  /** True when a departed participant with the same display name was reactivated instead of created. */
+  rejoined: boolean;
   /** Set when the participant was added to the current (voting or revealed) round's roster. */
   currentRound: CurrentRoundMembership | null;
 }
@@ -33,6 +35,11 @@ export interface LeaveResult {
   remainsOnRoster: boolean;
 }
 
+/** Display names are matched case-insensitively; they are already NFC-normalized and trimmed. */
+function displayNameKey(displayName: string): string {
+  return displayName.toLowerCase();
+}
+
 /** Participant membership: join, resume, rename and leave. Every participant has identical permissions. */
 export class ParticipantService {
   constructor(
@@ -42,8 +49,11 @@ export class ParticipantService {
   ) {}
 
   /**
-   * Creates a participant. Capacity check, insert and late-joiner roster insert happen in one
-   * synchronous transaction so concurrent joins cannot exceed capacity.
+   * Admits a participant. Joining with the display name of a participant who has left (case-insensitive)
+   * reactivates that participant, keeping their identity, join order and any card on the current round,
+   * so the room never shows the same person twice. Otherwise a new participant is created.
+   * Capacity check, insert and roster update happen in one synchronous transaction so concurrent joins
+   * cannot exceed capacity.
    */
   join(input: JoinInput): JoinResult {
     return this.repo.transaction((tx) => {
@@ -51,25 +61,42 @@ export class ParticipantService {
       if (this.repo.countActiveParticipants(tx) >= this.config.roomCapacity) {
         throw new DomainError("ROOM_CAPACITY_REACHED");
       }
-      const participant: ParticipantRow = {
-        id: input.participantId,
-        displayName: input.displayName,
-        reconnectTokenHash: input.reconnectTokenHash,
-        joinedAt: input.now,
-        lastSeenAt: input.now,
-        leftAt: null,
-      };
-      this.repo.insertParticipant(participant, tx);
+      const nameKey = displayNameKey(input.displayName);
+      const departed = this.repo.listLeftParticipants(tx).find((row) => displayNameKey(row.displayName) === nameKey);
+
+      let participant: ParticipantRow;
+      if (departed) {
+        const values = {
+          displayName: input.displayName,
+          reconnectTokenHash: input.reconnectTokenHash,
+          lastSeenAt: input.now,
+          leftAt: null,
+        };
+        this.repo.updateParticipant(departed.id, values, tx);
+        participant = { ...departed, ...values };
+      } else {
+        participant = {
+          id: input.participantId,
+          displayName: input.displayName,
+          reconnectTokenHash: input.reconnectTokenHash,
+          joinedAt: input.now,
+          lastSeenAt: input.now,
+          leftAt: null,
+        };
+        this.repo.insertParticipant(participant, tx);
+      }
 
       let currentRound: CurrentRoundMembership | null = null;
       const round = room.currentRoundId ? this.repo.getRound(room.currentRoundId, tx) : undefined;
       if (round && (round.status === "voting" || round.status === "revealed")) {
         // Late joiners are always added to the current round; after reveal they get an empty card.
+        // A rejoining participant whose card stayed on the round keeps it.
         this.repo.addRoundParticipants(round.id, [participant.id], input.now, tx);
-        currentRound = { roundId: round.id, status: round.status, hasVoted: false };
+        const hasVoted = this.repo.getVote(round.id, participant.id, tx) !== null;
+        currentRound = { roundId: round.id, status: round.status, hasVoted };
       }
       this.rooms.markOccupied(input.now, tx);
-      return { participant, currentRound };
+      return { participant, rejoined: departed !== undefined, currentRound };
     });
   }
 
