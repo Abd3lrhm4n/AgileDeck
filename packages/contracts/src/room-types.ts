@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./zod";
 
 export const PROTOCOL_VERSION = 1 as const;
 
